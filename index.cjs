@@ -16,8 +16,10 @@ const MAX_PENDING_ACTIONS = 50;
 const MENU_IDLE_DESTROY_MS = 10000; // Free menuWindow renderer process after 10s idle (reclaims ~45MB)
 const RADIAL_IDLE_DESTROY_MS = 10000; // Free radialWindow renderer process after 10s idle
 const RADIAL_EXIT_ANIM_MS = 230; // Wait for smooth radial exit animation before hiding window
+const RADIAL_MENU_EXIT_MS = 280; // Wait for sequential corner-fan retract animation before hiding menuWindow
 const RADIAL_WINDOW_WIDTH = 328;
 const RADIAL_WINDOW_HEIGHT = 196;
+const RADIAL_MENU_SIZE = 236;
 const FALLBACK_RIGHT_CONTROLS_WIDTH = 390;
 const FALLBACK_VERTICAL_CONTROLS_HEIGHT = 270;
 
@@ -143,6 +145,7 @@ const TASKBAR_SNAPSHOT_KEYS = [
 ];
 
 const MENU_SNAPSHOT_KEYS = [
+  'song',
   'theme',
   'queue',
   'queueTotal',
@@ -200,11 +203,14 @@ module.exports = function activate(api) {
   let isEnabled = true;
   let isDrawerExpanded = false;
   let interactionMode = 'standard'; // 'standard' | 'hover-hide'
+  let menuStyle = 'classic'; // 'classic' | 'radial'
+  let menuWindowStyle = 'classic'; // Tracks which HTML view is loaded in menuWindow
   let currentDisplayTarget = 'primary'; // 'primary' | 'secondary' | 'wallpaper' | 'display:<idx>'
   let isHoverHidden = false;
   let hoverZoneState = 'idle'; // 'idle' | 'right-fading' | 'right-locked' | 'right-dragging'
   let reportedControlsRect = null; // { x, y, width, height } relative to taskbarWindow
   let radialAnchorScreenRect = null; // { x, y, width, height } in screen coords
+  let menuAnchorScreenRect = null; // { x, y, width, height } in screen coords
   let isMenuRequested = false;
   let isMenuReady = false;
   let isRadialRequested = false;
@@ -216,7 +222,8 @@ module.exports = function activate(api) {
     loading: false,
     theme: null,
     placement: 'top',
-    hubOffsetX: 150,
+    hubOffsetX: 164,
+    hubOffsetY: 164,
   };
   let isFullscreenHidden = false;
   let verticalTaskbarOffsetY = null;
@@ -227,6 +234,8 @@ module.exports = function activate(api) {
   let hoverWatchTimer = null;
   let rightZoneWatchTimer = null;
   let menuDestroyTimer = null;
+  let menuHideTimer = null;
+  let menuLeaveWatchTimer = null;
   let radialDestroyTimer = null;
   let radialHideTimer = null;
   let radialLeaveWatchTimer = null;
@@ -535,12 +544,14 @@ module.exports = function activate(api) {
       useCoverBackground: true,
       interactionMode: 'standard',
       rightFadeDelaySec: 1.5,
+      menuStyle: 'classic',
       targetDisplay: 'primary',
     },
     displayInfo: buildDisplayInfo(),
   };
 
   let latestMenuSnapshot = {
+    song: null,
     theme: null,
     queue: [],
     queueTotal: 0,
@@ -720,7 +731,7 @@ module.exports = function activate(api) {
     if (fullscreenActive) {
       if (!isFullscreenHidden) {
         isFullscreenHidden = true;
-        closeMenuWindow();
+        closeMenuWindow(true);
         closeRadialWindow(true);
         stopRightZoneWatch();
         hoverZoneState = 'idle';
@@ -879,7 +890,7 @@ module.exports = function activate(api) {
   }
 
   function isMenuWindowActive() {
-    return isMenuRequested || isMenuWindowVisible();
+    return isMenuRequested;
   }
 
   function startRightZoneWatch() {
@@ -933,7 +944,7 @@ module.exports = function activate(api) {
 
     if (!isHoverHidden) {
       isHoverHidden = true;
-      closeMenuWindow();
+      closeMenuWindow(true);
       closeRadialWindow(true);
       try {
         taskbarWindow.setIgnoreMouseEvents(true, { forward: true });
@@ -984,6 +995,35 @@ module.exports = function activate(api) {
     const display = resolveTargetDisplay();
     const drawerBounds = resolveDrawerWindowBounds(true, display);
     const dispBounds = display?.bounds || { x: 0, y: 0, width: 1920, height: 1080 };
+
+    if (menuStyle === 'radial') {
+      const size = Math.min(RADIAL_MENU_SIZE, Math.max(200, Math.min(dispBounds.width - 16, dispBounds.height - 56)));
+      let x;
+      if (drawerBounds.orientation === 'vertical' && drawerBounds.edge === 'left') {
+        // Left vertical taskbar: dock flush into bottom-left corner junction against taskbar right edge
+        x = Math.min(dispBounds.x + dispBounds.width - size, drawerBounds.x + drawerBounds.width - 4);
+      } else if (drawerBounds.orientation === 'vertical' && drawerBounds.edge === 'right') {
+        // Right vertical taskbar: dock flush into bottom-right corner junction against taskbar left edge
+        x = Math.max(dispBounds.x, drawerBounds.x - size + 4);
+      } else {
+        x = dispBounds.x + dispBounds.width - size;
+      }
+
+      let y;
+      if (drawerBounds.orientation === 'horizontal' && drawerBounds.edge === 'top') {
+        // Top taskbar: dock flush into top-right corner junction
+        y = Math.min(dispBounds.y + dispBounds.height - size, drawerBounds.y + drawerBounds.height - 4);
+      } else if (drawerBounds.orientation === 'vertical') {
+        y = dispBounds.y + dispBounds.height - size;
+      } else {
+        // Bottom taskbar: dock flush into bottom-right corner junction (right screen edge × taskbar top edge)
+        y = drawerBounds.y - size + 4;
+      }
+      x = Math.round(Math.max(dispBounds.x, Math.min(dispBounds.x + dispBounds.width - size, x)));
+      y = Math.round(Math.max(dispBounds.y, Math.min(dispBounds.y + dispBounds.height - size, y)));
+      return { x, y, width: size, height: size };
+    }
+
     const menuWidth = 360;
     const menuHeight = 460;
     const margin = 12;
@@ -1100,7 +1140,7 @@ module.exports = function activate(api) {
     if (menuWindow && !menuWindow.isDestroyed()) {
       const menuBounds = resolveMenuBounds();
       menuWindow.setBounds(menuBounds);
-      if (menuWindow.isVisible()) {
+      if (isMenuRequested && menuWindow.isVisible()) {
         try {
           menuWindow.webContents.send('taskbar-lyrics:snapshot', { displayInfo });
         } catch {}
@@ -1158,15 +1198,28 @@ module.exports = function activate(api) {
     if (!settings || typeof settings !== 'object') return;
 
     const nextMode = settings.interactionMode === 'hover-hide' ? 'hover-hide' : 'standard';
+    const nextMenuStyle = settings.menuStyle === 'radial' ? 'radial' : 'classic';
     const nextDisplay = typeof settings.targetDisplay === 'string' && settings.targetDisplay
       ? settings.targetDisplay
       : currentDisplayTarget;
 
     const displayChanged = nextDisplay !== currentDisplayTarget;
     const modeChanged = nextMode !== interactionMode;
+    const menuStyleChanged = nextMenuStyle !== menuStyle;
 
     interactionMode = nextMode;
+    menuStyle = nextMenuStyle;
     currentDisplayTarget = nextDisplay;
+
+    if (menuStyleChanged && menuWindow && !menuWindow.isDestroyed()) {
+      const staleMenuWin = menuWindow;
+      closeMenuWindow(true);
+      menuWindow = null;
+      isMenuReady = false;
+      try {
+        staleMenuWin.close();
+      } catch {}
+    }
 
     if (displayChanged) {
       repositionWindowsToActiveDisplay();
@@ -1195,6 +1248,74 @@ module.exports = function activate(api) {
       clearTimeout(menuDestroyTimer);
       menuDestroyTimer = null;
     }
+  }
+
+  function clearMenuHideTimer() {
+    if (menuHideTimer) {
+      clearTimeout(menuHideTimer);
+      menuHideTimer = null;
+    }
+  }
+
+  function stopMenuLeaveWatch() {
+    if (menuLeaveWatchTimer) {
+      clearInterval(menuLeaveWatchTimer);
+      menuLeaveWatchTimer = null;
+    }
+  }
+
+  function updateMenuAnchorScreenRect(anchorRect) {
+    if (
+      anchorRect
+      && Number.isFinite(anchorRect.x)
+      && Number.isFinite(anchorRect.y)
+      && Number.isFinite(anchorRect.width)
+      && Number.isFinite(anchorRect.height)
+    ) {
+      const drawerBounds = resolveDrawerWindowBounds(true);
+      menuAnchorScreenRect = {
+        x: Math.round(drawerBounds.x + anchorRect.x),
+        y: Math.round(drawerBounds.y + anchorRect.y),
+        width: Math.max(16, Math.round(anchorRect.width)),
+        height: Math.max(16, Math.round(anchorRect.height)),
+      };
+    }
+  }
+
+  function startMenuLeaveWatch() {
+    stopMenuLeaveWatch();
+    if (menuWindowStyle !== 'radial') return;
+    let outsideSince = 0;
+    menuLeaveWatchTimer = setInterval(() => {
+      if (!isMenuRequested || menuWindowStyle !== 'radial') {
+        stopMenuLeaveWatch();
+        return;
+      }
+      if (!isMenuWindowVisible()) {
+        if (!menuWindow || menuWindow.isDestroyed()) {
+          stopMenuLeaveWatch();
+        }
+        return;
+      }
+      try {
+        const pt = screen.getCursorScreenPoint();
+        const menuBounds = menuWindow.getBounds();
+        const inMenu = isPointInsideRect(pt, menuBounds, 12);
+        const inAnchor = isPointInsideRect(pt, menuAnchorScreenRect, 18);
+        if (inMenu || inAnchor) {
+          outsideSince = 0;
+          return;
+        }
+        const now = Date.now();
+        if (!outsideSince) {
+          outsideSince = now;
+        } else if (now - outsideSince >= 420) {
+          closeMenuWindow();
+        }
+      } catch {
+        closeMenuWindow();
+      }
+    }, 70);
   }
 
   function scheduleMenuIdleDestroy() {
@@ -1253,32 +1374,58 @@ module.exports = function activate(api) {
       win.setVisibleOnAllWorkspaces(true);
     }
 
-    win.loadFile(path.join(__dirname, 'view', 'menu.html'));
+    const targetStyle = menuStyle === 'radial' ? 'radial' : 'classic';
+    menuWindowStyle = targetStyle;
+    win.loadFile(path.join(__dirname, 'view', targetStyle === 'radial' ? 'menuRadial.html' : 'menu.html'));
 
     isMenuReady = false;
 
     win.once('ready-to-show', () => {
-      if (win.isDestroyed()) return;
+      if (win.isDestroyed() || menuWindow !== win) return;
       isMenuReady = true;
       if (!isMenuRequested || isDisposed || isFullscreenHidden || isHoverHidden || !isEnabled) {
         notifyTaskbarMenuState(false);
         return;
       }
       win.setBounds(resolveMenuBounds());
-      win.show();
-      win.focus();
+      assertWindowTopmost(win);
+      if (menuWindowStyle === 'radial') {
+        win.showInactive();
+      } else {
+        win.show();
+        win.focus();
+      }
       latestMenuSnapshot.displayInfo = buildDisplayInfo();
       win.webContents.send('taskbar-lyrics:snapshot', latestMenuSnapshot);
+      try {
+        win.webContents.send('taskbar-lyrics:menu-opened');
+      } catch {}
       notifyTaskbarMenuState(true);
+      if (menuWindowStyle === 'radial') {
+        startMenuLeaveWatch();
+      }
     });
 
     win.on('blur', () => {
+      if (menuWindow !== win) return;
       lastMenuBlurTime = Date.now();
+      if (menuWindowStyle === 'radial') {
+        try {
+          const pt = screen.getCursorScreenPoint();
+          if (isPointInsideRect(pt, menuAnchorScreenRect, 18)) {
+            startMenuLeaveWatch();
+            return;
+          }
+        } catch {}
+      }
       closeMenuWindow();
     });
 
     win.on('closed', () => {
+      if (menuWindow !== win) return;
       clearMenuDestroyTimer();
+      clearMenuHideTimer();
+      stopMenuLeaveWatch();
       isMenuRequested = false;
       isMenuReady = false;
       menuWindow = null;
@@ -1297,28 +1444,51 @@ module.exports = function activate(api) {
     }
   }
 
-  function showMenuWindow() {
+  function showMenuWindow(anchorRect = null) {
     if (!isEnabled || isDisposed || isFullscreenHidden || isHoverHidden) return null;
+    updateMenuAnchorScreenRect(anchorRect);
     closeRadialWindow(true);
+    clearMenuHideTimer();
     isMenuRequested = true;
     if (interactionMode === 'hover-hide') {
       setHoverZoneState('right-locked');
     }
     notifyTaskbarMenuState(true);
     clearMenuDestroyTimer();
+    if (menuWindow && !menuWindow.isDestroyed() && menuWindowStyle !== menuStyle) {
+      const staleMenuWin = menuWindow;
+      menuWindow = null;
+      isMenuReady = false;
+      try { staleMenuWin.close(); } catch {}
+    }
     if (menuWindow && !menuWindow.isDestroyed()) {
       if (!isMenuReady) {
         return menuWindow;
       }
       const bounds = resolveMenuBounds();
       menuWindow.setBounds(bounds);
-      menuWindow.show();
-      menuWindow.focus();
+      assertWindowTopmost(menuWindow);
+      if (menuWindowStyle === 'radial') {
+        menuWindow.showInactive();
+      } else {
+        menuWindow.show();
+        menuWindow.focus();
+      }
       latestMenuSnapshot.displayInfo = buildDisplayInfo();
       menuWindow.webContents.send('taskbar-lyrics:snapshot', latestMenuSnapshot);
+      try {
+        menuWindow.webContents.send('taskbar-lyrics:menu-opened');
+      } catch {}
+      if (menuWindowStyle === 'radial') {
+        startMenuLeaveWatch();
+      }
       return menuWindow;
     }
-    return createMenuWindow();
+    const created = createMenuWindow();
+    if (menuStyle === 'radial') {
+      startMenuLeaveWatch();
+    }
+    return created;
   }
 
   function clearRadialDestroyTimer() {
@@ -1360,8 +1530,6 @@ module.exports = function activate(api) {
     const drawerBounds = resolveDrawerWindowBounds(true, display);
     const dispBounds = display?.bounds || { x: 0, y: 0, width: 1920, height: 1080 };
     const margin = 8;
-    const width = RADIAL_WINDOW_WIDTH;
-    const height = RADIAL_WINDOW_HEIGHT;
 
     const anchorValid = anchorRect
       && Number.isFinite(anchorRect.x)
@@ -1384,25 +1552,39 @@ module.exports = function activate(api) {
         };
     radialAnchorScreenRect = anchorScreen;
 
+    if (drawerBounds.orientation === 'vertical') {
+      // Vertical taskbar (left / right): rotate semicircle 90deg so its flat base sits flush against the taskbar
+      const width = RADIAL_WINDOW_HEIGHT; // 196
+      const height = RADIAL_WINDOW_WIDTH; // 328
+      const anchorCenterY = anchorScreen.y + anchorScreen.height / 2;
+      const minY = dispBounds.y + margin;
+      const maxY = Math.max(minY, dispBounds.y + dispBounds.height - height - margin);
+      const y = Math.round(Math.max(minY, Math.min(maxY, anchorCenterY - height / 2)));
+      const minX = dispBounds.x + margin;
+      const maxX = Math.max(minX, dispBounds.x + dispBounds.width - width - margin);
+      let x;
+      let placement;
+      if (drawerBounds.edge === 'left') {
+        placement = 'right';
+        x = Math.round(Math.min(maxX, drawerBounds.x + drawerBounds.width - 10));
+      } else {
+        placement = 'left';
+        x = Math.round(Math.max(minX, drawerBounds.x - width + 10));
+      }
+      const hubOffsetY = Math.round(Math.max(148, Math.min(height - 148, anchorCenterY - y)));
+      return { x, y, width, height, placement, hubOffsetX: 164, hubOffsetY };
+    }
+
+    const width = RADIAL_WINDOW_WIDTH;
+    const height = RADIAL_WINDOW_HEIGHT;
     const anchorCenterX = anchorScreen.x + anchorScreen.width / 2;
     const minX = dispBounds.x + margin;
     const maxX = Math.max(minX, dispBounds.x + dispBounds.width - width - margin);
-    let x = Math.round(Math.max(minX, Math.min(maxX, anchorCenterX - width / 2)));
+    const x = Math.round(Math.max(minX, Math.min(maxX, anchorCenterX - width / 2)));
     let placement = 'top';
     let y = Math.round(drawerBounds.y - height + 10);
 
-    if (drawerBounds.orientation === 'vertical') {
-      const centerY = anchorScreen.y + anchorScreen.height / 2;
-      const minY = dispBounds.y + margin;
-      const maxY = Math.max(minY, dispBounds.y + dispBounds.height - height - margin);
-      y = Math.round(Math.max(minY, Math.min(maxY, centerY - height + 24)));
-      if (drawerBounds.edge === 'left') {
-        x = Math.round(Math.min(maxX, drawerBounds.x + drawerBounds.width + 4));
-      } else {
-        x = Math.round(Math.max(minX, drawerBounds.x - width - 4));
-      }
-      placement = 'top';
-    } else if (y < dispBounds.y + margin) {
+    if (y < dispBounds.y + margin) {
       placement = 'bottom';
       y = Math.round(Math.min(
         dispBounds.y + dispBounds.height - height - margin,
@@ -1411,7 +1593,7 @@ module.exports = function activate(api) {
     }
 
     const hubOffsetX = Math.round(Math.max(148, Math.min(width - 148, anchorCenterX - x)));
-    return { x, y, width, height, placement, hubOffsetX };
+    return { x, y, width, height, placement, hubOffsetX, hubOffsetY: 164 };
   }
 
   function startRadialLeaveWatch() {
@@ -1582,6 +1764,7 @@ module.exports = function activate(api) {
       theme: latestTaskbarSnapshot.theme,
       placement: bounds.placement,
       hubOffsetX: bounds.hubOffsetX,
+      hubOffsetY: bounds.hubOffsetY,
     };
 
     dispatchClientAction({ action: 'fetchRadialTargets' });
@@ -1590,6 +1773,10 @@ module.exports = function activate(api) {
     stopRadialLeaveWatch();
 
     if (radialWindow && !radialWindow.isDestroyed()) {
+      try {
+        radialWindow.setMinimumSize(1, 1);
+        radialWindow.setMaximumSize(10000, 10000);
+      } catch {}
       radialWindow.setBounds({
         x: bounds.x,
         y: bounds.y,
@@ -1640,7 +1827,7 @@ module.exports = function activate(api) {
   }
 
   function openHostPlayerPage() {
-    closeMenuWindow();
+    closeMenuWindow(true);
     closeRadialWindow(true);
     try {
       const hostWins = BrowserWindow.getAllWindows().filter(isHostBrowserWindow);
@@ -1661,9 +1848,9 @@ module.exports = function activate(api) {
     dispatchClientAction({ action: 'openPlayerPage' });
   }
 
-  function toggleMenuWindow() {
+  function toggleMenuWindow(anchorRect = null) {
     const now = Date.now();
-    if (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible()) {
+    if (isMenuRequested || (menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible() && !menuHideTimer)) {
       closeMenuWindow();
       return;
     }
@@ -1671,11 +1858,13 @@ module.exports = function activate(api) {
     if (now - lastMenuBlurTime < 350) {
       return;
     }
-    showMenuWindow();
+    showMenuWindow(anchorRect);
   }
 
-  function closeMenuWindow() {
+  function closeMenuWindow(immediate = false) {
     isMenuRequested = false;
+    stopMenuLeaveWatch();
+    clearMenuHideTimer();
     const wasVisible = Boolean(menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible());
     const hadCachedLibrary = Boolean(
       latestMenuSnapshot.libraryCategoryData || latestMenuSnapshot.libraryDetailData,
@@ -1694,9 +1883,21 @@ module.exports = function activate(api) {
         try {
           menuWindow.webContents.send('taskbar-lyrics:menu-closed');
         } catch {}
-        menuWindow.hide();
+        if (menuWindowStyle === 'radial' && !immediate) {
+          menuHideTimer = setTimeout(() => {
+            menuHideTimer = null;
+            if (!isMenuRequested && menuWindow && !menuWindow.isDestroyed()) {
+              menuWindow.hide();
+              scheduleMenuIdleDestroy();
+            }
+          }, RADIAL_MENU_EXIT_MS);
+        } else {
+          menuWindow.hide();
+          scheduleMenuIdleDestroy();
+        }
+      } else {
+        scheduleMenuIdleDestroy();
       }
-      scheduleMenuIdleDestroy();
     }
     notifyTaskbarMenuState(false);
   }
@@ -1728,8 +1929,8 @@ module.exports = function activate(api) {
     if (!taskbarWindow || taskbarWindow.isDestroyed() || !isEnabled) return;
     if (!isDrawerExpanded || interactionMode === 'hover-hide') return;
 
-    closeMenuWindow();
-    closeRadialWindow();
+    closeMenuWindow(true);
+    closeRadialWindow(true);
     leaveHoverHide();
     isDrawerExpanded = false;
     taskbarWindow.webContents.send('taskbar-lyrics:state', 'collapsed');
@@ -1865,7 +2066,10 @@ module.exports = function activate(api) {
     win.on('closed', () => {
       taskbarWindow = null;
       clearMenuDestroyTimer();
+      clearMenuHideTimer();
+      stopMenuLeaveWatch();
       clearRadialDestroyTimer();
+      clearRadialHideTimer();
       stopRadialLeaveWatch();
       stopRightZoneWatch();
       if (menuWindow && !menuWindow.isDestroyed()) {
@@ -1916,11 +2120,19 @@ module.exports = function activate(api) {
     }
   };
 
-  const onToggleMenu = (event) => {
-    if (isAuthorizedSender(event)) toggleMenuWindow();
+  const onToggleMenu = (event, anchorRect) => {
+    if (isAuthorizedSender(event)) toggleMenuWindow(anchorRect);
+  };
+  const onOpenMenu = (event, anchorRect) => {
+    if (isAuthorizedSender(event)) showMenuWindow(anchorRect);
   };
   const onCloseMenu = (event) => {
     if (isAuthorizedSender(event)) closeMenuWindow();
+  };
+  const onMenuAnchorLeave = (event) => {
+    if (isAuthorizedSender(event) && menuWindowStyle === 'radial' && (isMenuRequested || isMenuWindowVisible())) {
+      startMenuLeaveWatch();
+    }
   };
 
   const onAssertTop = (event) => {
@@ -2010,7 +2222,9 @@ module.exports = function activate(api) {
   ipcMain.on('taskbar-lyrics:animation-done', onAnimationDone);
   ipcMain.on('taskbar-lyrics:playback-action', onPlaybackAction);
   ipcMain.on('taskbar-lyrics:toggle-menu', onToggleMenu);
+  ipcMain.on('taskbar-lyrics:open-menu', onOpenMenu);
   ipcMain.on('taskbar-lyrics:close-menu', onCloseMenu);
+  ipcMain.on('taskbar-lyrics:menu-anchor-leave', onMenuAnchorLeave);
   ipcMain.on('taskbar-lyrics:assert-top', onAssertTop);
   ipcMain.on('taskbar-lyrics:hover-enter', onHoverEnter);
   ipcMain.on('taskbar-lyrics:hover-zone-state', onHoverZoneState);
@@ -2071,7 +2285,8 @@ module.exports = function activate(api) {
 
     const menuDelta = {};
     let hasMenuDelta = false;
-    const isMenuVisible = Boolean(menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible());
+    // Do not push or retain snapshots during the radial exit retract window (when isMenuRequested is already false)
+    const isMenuVisible = Boolean(isMenuRequested && menuWindow && !menuWindow.isDestroyed() && menuWindow.isVisible());
     for (let i = 0; i < MENU_SNAPSHOT_KEYS.length; i++) {
       const k = MENU_SNAPSHOT_KEYS[i];
       if (Object.prototype.hasOwnProperty.call(snapshot, k)) {
@@ -2230,6 +2445,8 @@ module.exports = function activate(api) {
     topmostRetryTimers.forEach((timer) => clearTimeout(timer));
     topmostRetryTimers.clear();
     clearMenuDestroyTimer();
+    clearMenuHideTimer();
+    stopMenuLeaveWatch();
   }
 
   function closeOwnedWindows() {
@@ -2400,7 +2617,9 @@ module.exports = function activate(api) {
     ipcMain.removeListener('taskbar-lyrics:animation-done', onAnimationDone);
     ipcMain.removeListener('taskbar-lyrics:playback-action', onPlaybackAction);
     ipcMain.removeListener('taskbar-lyrics:toggle-menu', onToggleMenu);
+    ipcMain.removeListener('taskbar-lyrics:open-menu', onOpenMenu);
     ipcMain.removeListener('taskbar-lyrics:close-menu', onCloseMenu);
+    ipcMain.removeListener('taskbar-lyrics:menu-anchor-leave', onMenuAnchorLeave);
     ipcMain.removeListener('taskbar-lyrics:assert-top', onAssertTop);
     ipcMain.removeListener('taskbar-lyrics:hover-enter', onHoverEnter);
     ipcMain.removeListener('taskbar-lyrics:hover-zone-state', onHoverZoneState);

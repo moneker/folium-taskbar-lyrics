@@ -64,9 +64,25 @@ html, body {
   transform-origin: 164px 16px;
 }
 
+.radial-root.placement-right,
+.radial-root.placement-left {
+  width: 196px;
+  height: 328px;
+}
+
+.radial-root.placement-right {
+  transform: rotate(-42deg) scale(0.76) translateX(-14px);
+  transform-origin: 16px 164px;
+}
+
+.radial-root.placement-left {
+  transform: rotate(42deg) scale(0.76) translateX(14px);
+  transform-origin: 180px 164px;
+}
+
 .radial-root.visible {
   opacity: 1;
-  transform: rotate(0deg) scale(1) translateY(0);
+  transform: rotate(0deg) scale(1) translate(0, 0);
 }
 
 .radial-root.closing {
@@ -82,12 +98,26 @@ html, body {
   transform: rotate(-24deg) scale(0.78) translateY(-16px);
 }
 
+.radial-root.placement-right.closing {
+  transform: rotate(24deg) scale(0.78) translateX(-16px);
+}
+
+.radial-root.placement-left.closing {
+  transform: rotate(-24deg) scale(0.78) translateX(16px);
+}
+
 .wheel-svg {
   display: block;
   width: 328px;
   height: 196px;
   overflow: visible;
   filter: drop-shadow(0 8px 20px rgba(0, 0, 0, 0.44));
+}
+
+.radial-root.placement-right .wheel-svg,
+.radial-root.placement-left .wheel-svg {
+  width: 196px;
+  height: 328px;
 }
 
 :root.daylight .wheel-svg {
@@ -121,9 +151,17 @@ html, body {
   transform: translateY(-20px) scale(0.82);
 }
 
+.radial-root.placement-right .wheel-sector .sector-launch {
+  transform: translateX(-20px) scale(0.82);
+}
+
+.radial-root.placement-left .wheel-sector .sector-launch {
+  transform: translateX(20px) scale(0.82);
+}
+
 .radial-root.visible .wheel-dial.launched .wheel-sector .sector-launch {
   opacity: 1;
-  transform: translateY(0) scale(1);
+  transform: translate(0, 0) scale(1);
 }
 
 .radial-root.closing .wheel-dial .wheel-sector .sector-launch {
@@ -136,6 +174,14 @@ html, body {
 
 .radial-root.placement-bottom.closing .wheel-dial .wheel-sector .sector-launch {
   transform: translateY(-14px) scale(0.86);
+}
+
+.radial-root.placement-right.closing .wheel-dial .wheel-sector .sector-launch {
+  transform: translateX(-14px) scale(0.86);
+}
+
+.radial-root.placement-left.closing .wheel-dial .wheel-sector .sector-launch {
+  transform: translateX(14px) scale(0.86);
 }
 
 .wheel-sector.disabled .sector-launch {
@@ -305,6 +351,30 @@ html, body {
 
 .radial-root.placement-bottom .hub-controls {
   top: 38px;
+}
+
+.radial-root.placement-right .hub-controls,
+.radial-root.placement-left .hub-controls {
+  flex-direction: column;
+  gap: 4px;
+}
+
+.radial-root.placement-right .hub-controls .rot-btn svg,
+.radial-root.placement-left .hub-controls .rot-btn svg {
+  transform: rotate(90deg);
+}
+
+.radial-root.placement-right .hub-badge,
+.radial-root.placement-left .hub-badge {
+  width: 78px;
+  padding: 4px 6px;
+}
+
+.radial-root.placement-right .hub-title,
+.radial-root.placement-left .hub-title,
+.radial-root.placement-right .hub-sub,
+.radial-root.placement-left .hub-sub {
+  max-width: 66px;
 }
 
 .radial-root.visible .hub-controls {

@@ -109,16 +109,139 @@ export default function activate(folium) {
     return { title, artist, albumName, durationSec, durationMs };
   }
 
-  function resolveLocalCoverUrl(song) {
+  function hashLocalSongId(rawId) {
+    const str = String(rawId || '');
+    let h1 = 0x811c9dc5;
+    let h2 = 0x811c9dc5;
+    for (let i = 0; i < str.length; i++) {
+      const ch = str.charCodeAt(i);
+      h1 ^= ch;
+      h1 = Math.imul(h1, 0x01000193);
+      h2 ^= ch;
+      h2 = Math.imul(h2, 0x10a9055);
+    }
+    const high = (h1 & 0x1FFFFF) * 0x100000000;
+    const low = (h2 >>> 0);
+    const combined = high + low;
+    return combined === 0 ? -1 : -combined;
+  }
+
+  function resolveLocalCoverUrl(song, strictPlaybackRule = false) {
     const assetId = song?.localCoverAssetId;
     const localUrl = typeof assetId === 'string' && assetId
       ? `folia-cover://asset/${encodeURIComponent(assetId)}`
       : '';
     const onlineCover = song?.onlineMetadata?.coverUrl || '';
-    if (song?.useOnlineCover) {
+    if (song?.useOnlineCover === true) {
       return onlineCover || localUrl;
     }
+    if (strictPlaybackRule) {
+      return localUrl;
+    }
     return localUrl || onlineCover;
+  }
+
+  const localCoverByHash = new Map();
+  const localCoverByRawId = new Map();
+  let localCoverIndexLoadedAt = 0;
+  let activeLocalCoverReqSeq = 0;
+
+  function indexLocalSongsForCover(allLocalSongs) {
+    if (!Array.isArray(allLocalSongs)) return;
+    localCoverByHash.clear();
+    localCoverByRawId.clear();
+    for (let i = 0; i < allLocalSongs.length; i++) {
+      const s = allLocalSongs[i];
+      if (!s || !s.id) continue;
+      const entry = {
+        localId: String(s.id),
+        coverUrl: resolveLocalCoverUrl(s, true) || null,
+      };
+      localCoverByRawId.set(String(s.id), entry);
+      localCoverByHash.set(String(hashLocalSongId(s.id)), entry);
+    }
+    localCoverIndexLoadedAt = Date.now();
+  }
+
+  function lookupCachedLocalCover(hostSong) {
+    if (!hostSong || hostSong.id === undefined || hostSong.id === null) return null;
+    const key = String(hostSong.id);
+    return localCoverByHash.get(key) || localCoverByRawId.get(key) || null;
+  }
+
+  async function resolveLocalSongCoverAsync(hostSong, allowDelayedRecheck = true) {
+    if (!hostSong || hostSong.source !== 'local') return;
+    const reqSeq = ++activeLocalCoverReqSeq;
+    const targetId = hostSong.id !== undefined && hostSong.id !== null ? String(hostSong.id) : '';
+    const targetTitle = String(hostSong.title || '').trim();
+    const targetArtist = String(hostSong.artist || '').trim();
+    const targetAlbum = String(hostSong.album || '').trim();
+
+    try {
+      const cacheStale = !localCoverIndexLoadedAt || (Date.now() - localCoverIndexLoadedAt) > 15000;
+      let matched = lookupCachedLocalCover(hostSong);
+      let allLocalSongs = null;
+      if (!matched || cacheStale) {
+        allLocalSongs = await readIndexedDbTable('local_music');
+        if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return;
+        indexLocalSongsForCover(allLocalSongs);
+        matched = lookupCachedLocalCover(hostSong);
+      }
+
+      if (!matched && !targetId && targetTitle) {
+        if (!allLocalSongs) {
+          allLocalSongs = await readIndexedDbTable('local_music');
+          if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return;
+          indexLocalSongsForCover(allLocalSongs);
+        }
+        const byMeta = (allLocalSongs || []).find((s) => {
+          const meta = formatLocalSongMeta(s);
+          if (meta.title !== targetTitle) return false;
+          if (targetArtist && meta.artist && meta.artist !== targetArtist) return false;
+          if (targetAlbum && meta.albumName && meta.albumName !== targetAlbum) return false;
+          return true;
+        });
+        if (byMeta) {
+          matched = {
+            localId: String(byMeta.id),
+            coverUrl: resolveLocalCoverUrl(byMeta, true) || null,
+          };
+        }
+      }
+
+      if (isDisposed || reqSeq !== activeLocalCoverReqSeq || !currentSnapshot.song) return;
+      const snapId = currentSnapshot.song.id ? String(currentSnapshot.song.id) : '';
+      const stillSameTrack = (targetId && snapId === targetId)
+        || (!targetId && targetTitle && currentSnapshot.song.title === targetTitle);
+      if (!stillSameTrack) return;
+
+      const nextCover = matched?.coverUrl || null;
+      const nextLocalId = matched?.localId || currentSnapshot.song.localId || null;
+      if (
+        (nextCover || null) !== (currentSnapshot.song.coverUrl || null)
+        || (nextLocalId || null) !== (currentSnapshot.song.localId || null)
+      ) {
+        currentSnapshot.song = {
+          ...currentSnapshot.song,
+          ...(nextLocalId ? { localId: nextLocalId } : {}),
+          coverUrl: nextCover,
+        };
+        void pushSnapshot({ song: currentSnapshot.song });
+      }
+
+      // If a newly played local song has no cover yet, Folia may write a matched online cover shortly after start
+      if (!nextCover && allowDelayedRecheck) {
+        const recheckTimer = setTimeout(() => {
+          pendingPlayTimers.delete(recheckTimer);
+          if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return;
+          localCoverIndexLoadedAt = 0;
+          void resolveLocalSongCoverAsync(hostSong, false);
+        }, 1200);
+        pendingPlayTimers.add(recheckTimer);
+      }
+    } catch {
+      // Ignored if IndexedDB is unavailable in non-browser contexts
+    }
   }
 
   function buildLocalSongEntry(s) {
@@ -213,6 +336,7 @@ export default function activate(folium) {
     settings: {
       interactionMode: 'standard',
       rightFadeDelaySec: 1.5,
+      menuStyle: 'classic',
       targetDisplay: 'primary',
       showLyrics: true,
       showTranslation: true,
@@ -445,36 +569,113 @@ export default function activate(folium) {
     };
   }
 
+  function isCrossWindowCoverUrl(url) {
+    if (typeof url !== 'string') return false;
+    const trimmed = url.trim();
+    if (!trimmed) return false;
+    // Host-renderer blob: object URLs cannot be read from separate file:// overlay windows
+    // and are revoked on track switches.
+    if (/^blob:/i.test(trimmed)) return false;
+    return true;
+  }
+
+  let previousTrackCachedCoverUrl = null;
+
+  /**
+   * Resolves the cross-window-safe cover URL strictly bound to the currently displayed song.
+   * Prefers the song's own metadata (album.coverUrl / folia-cover://) over playbackStore.cachedCoverUrl,
+   * because on local-song switches cachedCoverUrl still holds the previous song's cover (or a host-origin blob: URL).
+   */
+  function resolveDisplayCoverUrl(hostSong, pState) {
+    const isFrozenTransition = Boolean(pState?.transitionDisplay);
+    const displaySong = isFrozenTransition
+      ? pState.transitionDisplay.song
+      : (pState?.currentSong || null);
+
+    // 1. Prefer the displayed song's own cover URL (always belongs to this exact track)
+    if (displaySong) {
+      const ownCandidates = [
+        displaySong.album?.coverUrl,
+        displaySong.coverUrl,
+        displaySong.picUrl,
+        resolveLocalCoverUrl(displaySong),
+      ];
+      for (const candidate of ownCandidates) {
+        if (isCrossWindowCoverUrl(candidate)) return candidate.trim();
+      }
+    }
+
+    // 2. During an automix frozen transition, transitionDisplay.coverUrl === null means "no cover"
+    if (isFrozenTransition) {
+      return isCrossWindowCoverUrl(pState.transitionDisplay.coverUrl)
+        ? pState.transitionDisplay.coverUrl.trim()
+        : null;
+    }
+
+    // 3. Official Folium omni metadata (online songs)
+    if (hostSong) {
+      try {
+        const details = folium.omni?.describeSong?.(hostSong);
+        if (isCrossWindowCoverUrl(details?.coverUrl)) {
+          return details.coverUrl.trim();
+        }
+      } catch {}
+    }
+
+    // 4. Fallback to cachedCoverUrl ONLY if it is cross-window-safe (non-blob) and NOT carried over from the previous song
+    if (
+      isCrossWindowCoverUrl(pState?.cachedCoverUrl)
+      && pState.cachedCoverUrl !== previousTrackCachedCoverUrl
+    ) {
+      return pState.cachedCoverUrl.trim();
+    }
+
+    return null;
+  }
+
+  function resolveDisplaySongId(hostSong, pState) {
+    const displaySong = pState?.transitionDisplay ? pState.transitionDisplay.song : (pState?.currentSong || null);
+    const id = displaySong?.localRef?.songId ?? displaySong?.id ?? hostSong?.id ?? null;
+    return id !== null && id !== undefined ? String(id) : null;
+  }
+
   /**
    * Reads existing lyrics and song metadata directly from official Folium APIs (getState and getLines)
    * to immediately populate retained songs on startup or async metadata arrival.
    * @param {boolean} resetIfEmpty When true, clears lyrics if host has none for the current track.
    */
-  function syncPlaybackStoreLyricsAndSong(resetIfEmpty = false) {
+  function syncPlaybackStoreLyricsAndSong(resetIfEmpty = false, songOverride = null) {
     try {
       const hostState = folium.playback.getState();
-      if (hostState?.song) {
-        let coverUrl = null;
+      const activeSong = songOverride || hostState?.song || null;
+      if (activeSong) {
+        let pState = null;
         try {
-          const details = folium.omni?.describeSong?.(hostState.song);
-          coverUrl = details?.coverUrl || null;
+          pState = tryGetInternalStores()?.playback?.getState?.() || null;
         } catch {}
 
-        if (!coverUrl) {
-          try {
-            const pState = tryGetInternalStores()?.playback?.getState?.();
-            coverUrl = pState?.transitionDisplay?.coverUrl
-              || pState?.cachedCoverUrl
-              || pState?.currentSong?.coverUrl
-              || pState?.currentSong?.album?.coverUrl
-              || pState?.currentSong?.picUrl
-              || null;
-          } catch {}
+        let coverUrl = resolveDisplayCoverUrl(activeSong, pState);
+        const songId = resolveDisplaySongId(activeSong, pState);
+        let localId = null;
+
+        if (activeSong.source === 'local') {
+          const cachedLocal = lookupCachedLocalCover(activeSong);
+          if (cachedLocal) {
+            localId = cachedLocal.localId;
+            if (!coverUrl) {
+              coverUrl = cachedLocal.coverUrl;
+            }
+          }
+          if (!coverUrl || !localId) {
+            void resolveLocalSongCoverAsync(activeSong);
+          }
         }
 
         currentSnapshot.song = {
-          title: hostState.song.title || '未知曲目',
-          artist: hostState.song.artist || 'Folia',
+          ...(songId ? { id: songId } : {}),
+          ...(localId ? { localId } : {}),
+          title: activeSong.title || '未知曲目',
+          artist: activeSong.artist || 'Folia',
           coverUrl,
         };
       }
@@ -642,10 +843,18 @@ export default function activate(folium) {
       const state = folium.playback.getState();
       if (state) {
         if (state.song) {
+          const nextTitle = state.song.title || '未知曲目';
+          const nextArtist = state.song.artist || 'Folia';
+          const isSameSong = Boolean(
+            currentSnapshot.song
+            && currentSnapshot.song.title === nextTitle
+            && currentSnapshot.song.artist === nextArtist,
+          );
           currentSnapshot.song = {
-            title: state.song.title || '未知曲目',
-            artist: state.song.artist || 'Folia',
-            coverUrl: currentSnapshot.song?.coverUrl || null,
+            ...(isSameSong && currentSnapshot.song?.id ? { id: currentSnapshot.song.id } : {}),
+            title: nextTitle,
+            artist: nextArtist,
+            coverUrl: isSameSong ? (currentSnapshot.song?.coverUrl || null) : null,
           };
         }
         if (typeof state.liked === 'boolean') {
@@ -1580,6 +1789,7 @@ export default function activate(folium) {
         let localSongById = null;
         if (needsLocalCoverLookup) {
           const allLocalSongs = await readIndexedDbTable('local_music');
+    indexLocalSongsForCover(allLocalSongs);
           localSongById = new Map(allLocalSongs.map((s) => [s.id, s]));
         }
 
@@ -1756,6 +1966,7 @@ export default function activate(folium) {
     // 4. Local albums grouped from local_music (keep raw songs only in cachedCollectionMap)
     try {
       const allLocalSongs = await readIndexedDbTable('local_music');
+    indexLocalSongsForCover(allLocalSongs);
       const albumMap = new Map();
       allLocalSongs.forEach((song) => {
         const meta = formatLocalSongMeta(song);
@@ -1859,6 +2070,7 @@ export default function activate(folium) {
     const rawLocalPlaylist = cachedEntry?.rawLocalPlaylist || playlistItem.rawLocalPlaylist;
     if (playlistItem.isLocal && (rawLocalPlaylist || playlistItem.isFoliaPlaylist || cachedEntry?.isFoliaPlaylist)) {
       const allLocalSongs = await readIndexedDbTable('local_music');
+    indexLocalSongsForCover(allLocalSongs);
       if (isDisposed || (reqId && reqId !== activePlaylistDetailRequestId)) return [];
       const songMap = new Map(allLocalSongs.map((s) => [s.id, s]));
       const matched = [];
@@ -2146,6 +2358,7 @@ export default function activate(folium) {
    */
   async function getLibraryLocalSongs(offset = 0, limit = 100, query = '') {
     const allLocalSongs = await readIndexedDbTable('local_music');
+    indexLocalSongsForCover(allLocalSongs);
     let filtered = allLocalSongs;
     if (query && query.trim()) {
       const q = query.trim().toLowerCase();
@@ -2421,6 +2634,35 @@ export default function activate(folium) {
         step: 0.1,
       },
       {
+        key: 'menuStyle',
+        type: 'select',
+        label: {
+          'zh-CN': '右侧列表展开形式',
+          en: 'Right Playlist Menu Style',
+        },
+        description: {
+          'zh-CN': '选择右侧列表/书库菜单的交互形式：经典弹窗列表，或鼠标移上后在右下角夹角展开四分之一圆轮盘',
+          en: 'Choose between the classic popup list or a corner quarter-circle radial wheel triggered on hover',
+        },
+        defaultValue: 'classic',
+        options: [
+          {
+            value: 'classic',
+            label: {
+              'zh-CN': '经典弹窗列表',
+              en: 'Classic Popup List',
+            },
+          },
+          {
+            value: 'radial',
+            label: {
+              'zh-CN': '右下角四分之一圆轮盘（悬停展开）',
+              en: 'Corner Quarter-Circle Radial Wheel',
+            },
+          },
+        ],
+      },
+      {
         key: 'targetDisplay',
         type: 'select',
         label: {
@@ -2593,6 +2835,7 @@ export default function activate(folium) {
         const showTr = values?.showTranslation;
         const useBg = values?.useCoverBackground;
         const mode = values?.interactionMode === 'hover-hide' ? 'hover-hide' : 'standard';
+        const menuStyle = values?.menuStyle === 'radial' ? 'radial' : 'classic';
         const rawFadeSec = Number(values?.rightFadeDelaySec);
         const rightFadeDelaySec = Number.isFinite(rawFadeSec)
           ? Math.round(Math.max(0, Math.min(6, rawFadeSec)) * 10) / 10
@@ -2604,6 +2847,7 @@ export default function activate(folium) {
         currentSnapshot.settings = {
           interactionMode: mode,
           rightFadeDelaySec,
+          menuStyle,
           targetDisplay: display,
           showLyrics: resolvedShowLyrics,
           showTranslation: typeof showTr === 'boolean' ? showTr : true,
@@ -2793,15 +3037,24 @@ export default function activate(folium) {
     } catch {}
     cachedWheelPlaylistMap.clear();
 
+    activeLocalCoverReqSeq += 1;
+    try {
+      const pState = tryGetInternalStores()?.playback?.getState?.();
+      if (pState?.cachedCoverUrl) {
+        previousTrackCachedCoverUrl = pState.cachedCoverUrl;
+      }
+    } catch {}
+
     if (event && event.song) {
       currentSnapshot.song = {
+        ...(event.song.id !== undefined && event.song.id !== null ? { id: String(event.song.id) } : {}),
         title: event.song.title || '未知曲目',
         artist: event.song.artist || 'Folia',
-        coverUrl: currentSnapshot.song?.coverUrl || null,
+        coverUrl: null,
       };
     }
     // Clear lyrics for new song until its own lyrics are loaded
-    syncPlaybackStoreLyricsAndSong(true);
+    syncPlaybackStoreLyricsAndSong(true, event?.song || null);
     refreshQueue();
     currentSnapshot.lyricOffsetMs = resolveEffectiveLyricOffsetMs();
     void pushSnapshot({
@@ -3000,12 +3253,14 @@ export default function activate(folium) {
     void pushSnapshot({ theme: nextTheme });
   }));
 
-  // 9. Per-song & global lyric timeline offset changes
+  // 9. Per-song & global lyric timeline offset changes + async local/online cover updates
   try {
     const internalStores = tryGetInternalStores();
     const pStore = internalStores?.playback;
     if (typeof pStore?.subscribe === 'function') {
       let prevSongOffset = pStore.getState?.()?.lyricTimelineOffsetMs;
+      let prevObservedSong = pStore.getState?.()?.currentSong || null;
+      let prevObservedCachedCover = pStore.getState?.()?.cachedCoverUrl || null;
       unsubs.push(pStore.subscribe((state) => {
         const nextSongOffset = state?.lyricTimelineOffsetMs;
         if (typeof nextSongOffset === 'number' && nextSongOffset !== prevSongOffset) {
@@ -3014,6 +3269,41 @@ export default function activate(folium) {
           if (nextEffective !== currentSnapshot.lyricOffsetMs) {
             currentSnapshot.lyricOffsetMs = nextEffective;
             void pushSnapshot({ lyricOffsetMs: nextEffective });
+          }
+        }
+
+        // Track when playbackStore swaps to a new song so stale cachedCoverUrl from the outgoing song is never reused
+        const currRawSong = state?.currentSong || null;
+        if (currRawSong !== prevObservedSong) {
+          if (prevObservedCachedCover) {
+            previousTrackCachedCoverUrl = prevObservedCachedCover;
+          }
+          prevObservedSong = currRawSong;
+        }
+        prevObservedCachedCover = state?.cachedCoverUrl || null;
+
+        // Propagate async cover resolution (e.g. local song online metadata match completing after songChanged)
+        if (currentSnapshot.song) {
+          const displaySong = state?.transitionDisplay ? state.transitionDisplay.song : currRawSong;
+          const displayTitle = displaySong?.name || displaySong?.title || '';
+          const displayId = displaySong?.localRef?.songId ?? displaySong?.id ?? null;
+          const matchesCurrent = Boolean(
+            displaySong
+            && (
+              (currentSnapshot.song.id && displayId !== null && String(displayId) === String(currentSnapshot.song.id))
+              || (displayTitle && displayTitle === currentSnapshot.song.title)
+            ),
+          );
+          if (matchesCurrent) {
+            const nextCover = resolveDisplayCoverUrl(null, state);
+            if ((nextCover || null) !== (currentSnapshot.song.coverUrl || null)) {
+              currentSnapshot.song = {
+                ...currentSnapshot.song,
+                ...(displayId !== null && displayId !== undefined ? { id: String(displayId) } : {}),
+                coverUrl: nextCover,
+              };
+              void pushSnapshot({ song: currentSnapshot.song });
+            }
           }
         }
       }));

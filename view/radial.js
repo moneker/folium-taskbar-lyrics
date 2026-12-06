@@ -36,6 +36,7 @@
     theme: null,
     placement: 'top',
     hubOffsetX: 164,
+    hubOffsetY: 164,
   };
   let isSubmitting = false;
   let feedbackTimer = null;
@@ -49,7 +50,8 @@
   let wheelMeta = {
     cx: 164,
     cy: 180,
-    isBottom: false,
+    placement: 'top',
+    isVertical: false,
     count: 0,
     isRotary: false,
     slotDeg: TOTAL_SPAN_DEG / VISIBLE_SLOTS,
@@ -58,7 +60,7 @@
   // Drag-to-spin state
   let dragActive = false;
   let dragMoved = false;
-  let dragStartX = 0;
+  let dragStartCoord = 0;
   let dragStartRotation = 0;
   let suppressClickUntil = 0;
 
@@ -266,14 +268,20 @@
     return delta;
   }
 
+  function resolvePlacementAngles(placement) {
+    if (placement === 'bottom') return { baseAngle: 90, dir: -1, isVertical: false };
+    if (placement === 'right') return { baseAngle: 0, dir: 1, isVertical: true };
+    if (placement === 'left') return { baseAngle: 180, dir: -1, isVertical: true };
+    return { baseAngle: -90, dir: 1, isVertical: false };
+  }
+
   /**
    * Positions all rendered sectors around (cx, cy) based on current animatedRotation.
    * Cover images & DOM nodes stay mounted so rotation runs smoothly at 60fps without reloading covers.
    */
   function updateRotaryPositions() {
-    const { cx, cy, isBottom, count, isRotary, slotDeg } = wheelMeta;
-    const baseAngle = isBottom ? 90 : -90;
-    const dir = isBottom ? -1 : 1; // Keep slot index increasing left-to-right for both placements
+    const { cx, cy, placement, count, isRotary, slotDeg } = wheelMeta;
+    const { baseAngle, dir } = resolvePlacementAngles(placement);
 
     for (let i = 0; i < sectorEntries.length; i++) {
       const entry = sectorEntries[i];
@@ -348,19 +356,50 @@
     }
     sectorEntries = [];
 
-    const isBottom = currentPayload.placement === 'bottom';
-    radialRoot.classList.toggle('placement-top', !isBottom);
-    radialRoot.classList.toggle('placement-bottom', isBottom);
+    const placement = (
+      currentPayload.placement === 'bottom'
+      || currentPayload.placement === 'left'
+      || currentPayload.placement === 'right'
+    )
+      ? currentPayload.placement
+      : 'top';
+    const { baseAngle, isVertical } = resolvePlacementAngles(placement);
 
-    const rawHubX = typeof currentPayload.hubOffsetX === 'number' && Number.isFinite(currentPayload.hubOffsetX)
-      ? currentPayload.hubOffsetX
-      : 164;
-    const cx = Math.max(148, Math.min(180, Math.round(rawHubX)));
-    const cy = isBottom ? 16 : 180;
-    radialRoot.style.transformOrigin = `${cx}px ${cy}px`;
-    if (hubControls) {
-      hubControls.style.left = `${cx}px`;
+    radialRoot.classList.toggle('placement-top', placement === 'top');
+    radialRoot.classList.toggle('placement-bottom', placement === 'bottom');
+    radialRoot.classList.toggle('placement-left', placement === 'left');
+    radialRoot.classList.toggle('placement-right', placement === 'right');
+
+    const svgWidth = isVertical ? 196 : 328;
+    const svgHeight = isVertical ? 328 : 196;
+    wheelSvg.setAttribute('viewBox', `0 0 ${svgWidth} ${svgHeight}`);
+    wheelSvg.setAttribute('width', String(svgWidth));
+    wheelSvg.setAttribute('height', String(svgHeight));
+
+    let cx;
+    let cy;
+    if (isVertical) {
+      const rawHubY = typeof currentPayload.hubOffsetY === 'number' && Number.isFinite(currentPayload.hubOffsetY)
+        ? currentPayload.hubOffsetY
+        : 164;
+      cy = Math.max(148, Math.min(180, Math.round(rawHubY)));
+      cx = placement === 'right' ? 16 : 180;
+      if (hubControls) {
+        hubControls.style.left = placement === 'right' ? '46px' : '150px';
+        hubControls.style.top = `${cy}px`;
+      }
+    } else {
+      const rawHubX = typeof currentPayload.hubOffsetX === 'number' && Number.isFinite(currentPayload.hubOffsetX)
+        ? currentPayload.hubOffsetX
+        : 164;
+      cx = Math.max(148, Math.min(180, Math.round(rawHubX)));
+      cy = placement === 'bottom' ? 16 : 180;
+      if (hubControls) {
+        hubControls.style.left = `${cx}px`;
+        hubControls.style.top = placement === 'bottom' ? '38px' : '158px';
+      }
     }
+    radialRoot.style.transformOrigin = `${cx}px ${cy}px`;
 
     const targets = resolveEffectiveTargets();
     const count = targets.length;
@@ -369,7 +408,7 @@
     const slotDeg = TOTAL_SPAN_DEG / visibleCount;
     const gapDeg = visibleCount > 1 ? 2.6 : 0;
 
-    wheelMeta = { cx, cy, isBottom, count, isRotary, slotDeg };
+    wheelMeta = { cx, cy, placement, isVertical, count, isRotary, slotDeg };
     if (!preserveRotation || !isRotary) {
       targetRotation = 0;
       animatedRotation = 0;
@@ -385,19 +424,23 @@
       return;
     }
 
-    // Build SVG defs: horizon clipPath so rotating wedges cleanly emerge from / dip below taskbar border
+    // Build SVG defs: horizon clipPath so rotating wedges cleanly emerge from / dip behind taskbar border
     const defs = createSvgEl('defs');
     const horizonClip = createSvgEl('clipPath', { id: 'horizonClip' });
-    horizonClip.appendChild(createSvgEl('rect', {
-      x: '-40',
-      y: isBottom ? String(cy - 2) : '-40',
-      width: '408',
-      height: isBottom ? String(240 - cy) : String(cy + 42),
-    }));
+    let clipAttrs;
+    if (placement === 'bottom') {
+      clipAttrs = { x: '-40', y: String(cy - 2), width: '408', height: String(240 - cy) };
+    } else if (placement === 'right') {
+      clipAttrs = { x: String(cx - 2), y: '-40', width: String(240 - cx), height: '408' };
+    } else if (placement === 'left') {
+      clipAttrs = { x: '-40', y: '-40', width: String(cx + 42), height: '408' };
+    } else {
+      clipAttrs = { x: '-40', y: '-40', width: '408', height: String(cy + 42) };
+    }
+    horizonClip.appendChild(createSvgEl('rect', clipAttrs));
     defs.appendChild(horizonClip);
 
-    // Canonical sector geometry centered straight up (-90deg) or straight down (+90deg)
-    const baseAngle = isBottom ? 90 : -90;
+    // Canonical sector geometry centered along baseAngle (-90 up, 90 down, 0 right, 180 left)
     const halfArc = (slotDeg - gapDeg) / 2;
     const canonicalStart = baseAngle - halfArc;
     const canonicalEnd = baseAngle + halfArc;
@@ -418,6 +461,11 @@
     const coverBoxSize = Math.ceil(R_OUTER - R_INNER + 44);
     const coverX = contentPt.x - coverBoxSize / 2;
     const coverY = contentPt.y - coverBoxSize / 2;
+    const popTransform = placement === 'bottom'
+      ? 'translateY(6px)'
+      : (placement === 'right'
+        ? 'translateX(6px)'
+        : (placement === 'left' ? 'translateX(-6px)' : 'translateY(-6px)'));
 
     targets.forEach((target, idx) => {
       const hasCover = typeof target.coverUrl === 'string' && target.coverUrl.trim().length > 0;
@@ -451,7 +499,6 @@
 
       // Hover pop container (translates straight outward along canonical axis, which rotates with g!)
       const popGroup = createSvgEl('g', { class: 'sector-pop' });
-      const popOffsetY = isBottom ? 6 : -6;
 
       // Clipped artwork + scrim interior
       const clippedFill = createSvgEl('g', { 'clip-path': `url(#${canonicalClipId})` });
@@ -527,7 +574,7 @@
       g.addEventListener('pointerenter', () => {
         const cur = entry.target;
         if (cur.disabled || isSubmitting || feedbackTimer || dragActive) return;
-        popGroup.style.transform = `translateY(${popOffsetY}px)`;
+        popGroup.style.transform = popTransform;
         const subText = cur.kind === 'like'
           ? (cur.liked ? '点击取消喜欢' : '点击红心喜欢')
           : (cur.inPlaylist
@@ -628,16 +675,16 @@
     if (e.target instanceof Element && e.target.closest('.rot-btn')) return;
     dragActive = true;
     dragMoved = false;
-    dragStartX = e.clientX;
+    dragStartCoord = wheelMeta.isVertical ? e.clientY : e.clientX;
     dragStartRotation = targetRotation;
   });
 
   window.addEventListener('pointermove', (e) => {
     if (!dragActive || !wheelMeta.isRotary) return;
-    const dx = e.clientX - dragStartX;
-    if (!dragMoved && Math.abs(dx) < 8) return;
+    const delta = (wheelMeta.isVertical ? e.clientY : e.clientX) - dragStartCoord;
+    if (!dragMoved && Math.abs(delta) < 8) return;
     dragMoved = true;
-    targetRotation = dragStartRotation - dx / 52;
+    targetRotation = dragStartRotation - delta / 52;
     ensureRotationLoop();
   });
 
@@ -693,6 +740,7 @@
     }
     const wasVisible = radialRoot.classList.contains('visible') && !radialRoot.classList.contains('closing');
     const prevCount = Array.isArray(currentPayload.targets) ? currentPayload.targets.length : 0;
+    const prevPlacement = currentPayload.placement;
     currentPayload = {
       ...currentPayload,
       ...data,
@@ -701,7 +749,7 @@
       applyTheme(data.theme);
     }
     const effectiveTargets = resolveEffectiveTargets();
-    if (wasVisible && canPatchSectorsInPlace(effectiveTargets)) {
+    if (wasVisible && prevPlacement === currentPayload.placement && canPatchSectorsInPlace(effectiveTargets)) {
       patchSectorsInPlace(effectiveTargets);
       return;
     }
@@ -759,9 +807,9 @@
   document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
       bridge.closeRadialWheel();
-    } else if (e.key === 'ArrowLeft') {
+    } else if (e.key === 'ArrowLeft' || e.key === 'ArrowUp') {
       rotateBy(-1);
-    } else if (e.key === 'ArrowRight') {
+    } else if (e.key === 'ArrowRight' || e.key === 'ArrowDown') {
       rotateBy(1);
     }
   });

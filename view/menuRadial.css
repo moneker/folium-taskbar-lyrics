@@ -1,0 +1,434 @@
+/* mods/taskbar-lyrics/view/menuRadial.css: Styling & sequential fan animations for the 2-part corner quarter-circle radial menu */
+
+:root {
+  --rm-bg: rgba(18, 18, 26, 0.93);
+  --rm-bg-hover: rgba(40, 42, 62, 0.97);
+  --rm-hub-bg: rgba(14, 14, 22, 0.95);
+  --rm-core-bg: rgba(24, 24, 38, 0.98);
+  --rm-action-bg: rgba(30, 32, 54, 0.95);
+  --rm-scrim: rgba(10, 10, 16, 0.58);
+  --rm-scrim-hover: rgba(10, 10, 16, 0.32);
+  --rm-border: rgba(255, 255, 255, 0.16);
+  --rm-border-strong: rgba(255, 255, 255, 0.34);
+  --rm-text: #f8fafc;
+  --rm-sub: rgba(248, 250, 252, 0.7);
+  --rm-accent: #6366f1;
+  --rm-accent-soft: rgba(99, 102, 241, 0.28);
+  --rm-vol-fill: rgba(99, 102, 241, 0.36);
+  --rm-vol-fill-active: rgba(99, 102, 241, 0.58);
+  --rm-muted: #fb7185;
+}
+
+:root.daylight, body.daylight {
+  --rm-bg: rgba(248, 248, 252, 0.96);
+  --rm-bg-hover: rgba(255, 255, 255, 0.99);
+  --rm-hub-bg: rgba(242, 242, 248, 0.97);
+  --rm-core-bg: rgba(255, 255, 255, 0.99);
+  --rm-action-bg: rgba(236, 238, 252, 0.97);
+  --rm-scrim: rgba(18, 18, 26, 0.48);
+  --rm-scrim-hover: rgba(18, 18, 26, 0.26);
+  --rm-border: rgba(24, 24, 27, 0.14);
+  --rm-border-strong: rgba(24, 24, 27, 0.28);
+  --rm-text: #18181b;
+  --rm-sub: rgba(24, 24, 27, 0.64);
+}
+
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+  user-select: none;
+  -webkit-user-drag: none;
+  font-family: "Segoe UI", "Microsoft YaHei UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+}
+
+html, body {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent;
+}
+
+/* Corner-anchored quarter-circle root */
+.radial-menu-root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  opacity: 0;
+  transform: scale(0.94);
+  transform-origin: 100% 100%;
+  transition:
+    opacity 0.18s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.24s cubic-bezier(0.16, 1, 0.3, 1);
+  will-change: transform, opacity;
+}
+
+.radial-menu-root.top-corner {
+  transform-origin: 100% 0%;
+}
+
+.radial-menu-root.left-corner {
+  transform-origin: 0% 100%;
+}
+
+.radial-menu-root.visible {
+  opacity: 1;
+  transform: scale(1);
+}
+
+.radial-menu-root.closing {
+  opacity: 0;
+  transform: scale(0.92);
+  transition:
+    opacity 0.22s cubic-bezier(0.4, 0, 1, 1) 0.04s,
+    transform 0.24s cubic-bezier(0.4, 0, 1, 1) 0.02s;
+  pointer-events: none;
+}
+
+.menu-wheel-svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  overflow: visible;
+  filter: drop-shadow(-5px -3px 14px rgba(0, 0, 0, 0.44));
+}
+
+.radial-menu-root.top-corner .menu-wheel-svg {
+  filter: drop-shadow(-5px 5px 14px rgba(0, 0, 0, 0.44));
+}
+
+.radial-menu-root.left-corner .menu-wheel-svg {
+  filter: drop-shadow(5px -3px 14px rgba(0, 0, 0, 0.44));
+}
+
+:root.daylight .menu-wheel-svg {
+  filter: drop-shadow(-5px -3px 12px rgba(0, 0, 0, 0.18));
+}
+
+:root.daylight .radial-menu-root.top-corner .menu-wheel-svg {
+  filter: drop-shadow(-5px 5px 12px rgba(0, 0, 0, 0.18));
+}
+
+:root.daylight .radial-menu-root.left-corner .menu-wheel-svg {
+  filter: drop-shadow(5px -3px 12px rgba(0, 0, 0, 0.18));
+}
+
+/* Outer rotary list / controls sectors: sequential one-by-one fan unfold from the screen edge */
+.outer-sector {
+  cursor: pointer;
+}
+
+.outer-sector.empty-card {
+  cursor: default;
+}
+
+.outer-sector .sector-hit {
+  fill: transparent;
+  stroke: none;
+}
+
+.outer-sector .sector-launch {
+  pointer-events: none;
+  opacity: 0;
+  transform: rotate(28deg) scale(0.82);
+  transition:
+    opacity 0.32s cubic-bezier(0.16, 1, 0.3, 1),
+    transform 0.42s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.radial-menu-root.top-corner .outer-sector .sector-launch,
+.radial-menu-root.left-corner .outer-sector .sector-launch {
+  transform: rotate(-28deg) scale(0.82);
+}
+
+.radial-menu-root.visible .outer-dial.launched .outer-sector .sector-launch {
+  opacity: 1;
+  transform: rotate(0deg) scale(1);
+}
+
+.radial-menu-root.closing .outer-dial .outer-sector .sector-launch {
+  opacity: 0;
+  transform: rotate(22deg) scale(0.86);
+  transition:
+    opacity 0.16s ease-in,
+    transform 0.2s ease-in;
+}
+
+.radial-menu-root.top-corner.closing .outer-dial .outer-sector .sector-launch,
+.radial-menu-root.left-corner.closing .outer-dial .outer-sector .sector-launch {
+  transform: rotate(-22deg) scale(0.86);
+}
+
+.outer-sector .sector-pop {
+  pointer-events: none;
+  transition: transform 0.16s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.outer-sector .sector-base {
+  fill: var(--rm-bg);
+  transition: fill 0.14s ease;
+}
+
+.outer-sector.action-card .sector-base {
+  fill: var(--rm-action-bg);
+}
+
+.outer-sector.ctrl-card .sector-base {
+  fill: var(--rm-hub-bg);
+}
+
+.outer-sector.ctrl-card.is-on .sector-base,
+.outer-sector.active-song .sector-base {
+  fill: var(--rm-accent-soft);
+}
+
+.outer-sector.ctrl-card.is-off .sector-base {
+  opacity: 0.78;
+}
+
+.outer-sector:not(.empty-card):hover .sector-base {
+  fill: var(--rm-bg-hover);
+}
+
+.outer-sector .sector-cover {
+  opacity: 0.92;
+}
+
+.outer-sector .sector-vol-fill {
+  fill: var(--rm-vol-fill);
+  pointer-events: none;
+  transition: fill 0.14s ease;
+}
+
+.outer-sector.ctrl-card.is-on .sector-vol-fill {
+  fill: var(--rm-vol-fill-active);
+}
+
+.outer-sector .sector-scrim {
+  fill: var(--rm-scrim);
+  transition: fill 0.14s ease;
+}
+
+.outer-sector:not(.empty-card):hover .sector-scrim {
+  fill: var(--rm-scrim-hover);
+}
+
+.outer-sector .sector-border {
+  fill: none;
+  stroke: var(--rm-border);
+  stroke-width: 1.25;
+  transition: stroke 0.14s ease, stroke-width 0.14s ease;
+}
+
+.outer-sector.action-card .sector-border {
+  stroke: var(--rm-accent);
+  stroke-opacity: 0.65;
+}
+
+.outer-sector.ctrl-card.is-on .sector-border,
+.outer-sector.active-song .sector-border {
+  stroke: var(--rm-accent);
+  stroke-width: 2;
+}
+
+.outer-sector.ctrl-card.is-muted .sector-border {
+  stroke: var(--rm-muted);
+  stroke-width: 1.8;
+}
+
+.outer-sector:not(.empty-card):hover .sector-border {
+  stroke: var(--rm-accent);
+  stroke-opacity: 1;
+  stroke-width: 2;
+}
+
+.outer-icon {
+  fill: none;
+  stroke: var(--rm-text);
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+}
+
+.outer-sector.has-cover .outer-icon {
+  stroke: #ffffff;
+  filter: drop-shadow(0 1px 3px rgba(0, 0, 0, 0.72));
+}
+
+.outer-sector.active-song .outer-icon,
+.outer-sector.action-card .outer-icon,
+.outer-sector.ctrl-card.is-on .outer-icon {
+  stroke: var(--rm-accent);
+}
+
+.outer-sector.ctrl-card.is-muted .outer-icon {
+  stroke: var(--rm-muted);
+}
+
+.outer-title {
+  fill: var(--rm-text);
+  font-size: 9.5px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.outer-sector.ctrl-card.is-muted .outer-title {
+  fill: var(--rm-muted);
+}
+
+.outer-sub {
+  fill: var(--rm-sub);
+  font-size: 7.5px;
+  font-weight: 500;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.outer-sector.has-cover .outer-title {
+  fill: #ffffff;
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.68);
+  stroke-width: 2.4px;
+  stroke-linejoin: round;
+}
+
+.outer-sector.has-cover .outer-sub {
+  fill: rgba(255, 255, 255, 0.9);
+  paint-order: stroke;
+  stroke: rgba(0, 0, 0, 0.62);
+  stroke-width: 1.9px;
+  stroke-linejoin: round;
+}
+
+/* Split Quarter-Circle Corner Core (2 halves: Back/Close & Controls/Library mode switch) */
+.core-half {
+  cursor: pointer;
+}
+
+.core-half .core-path {
+  fill: var(--rm-core-bg);
+  stroke: var(--rm-border-strong);
+  stroke-width: 1.3;
+  transition: fill 0.15s ease, stroke 0.15s ease, stroke-width 0.15s ease;
+}
+
+.core-half.is-active .core-path {
+  fill: var(--rm-accent-soft);
+  stroke: var(--rm-accent);
+  stroke-width: 1.8;
+}
+
+.core-half:hover .core-path {
+  fill: var(--rm-bg-hover);
+  stroke: var(--rm-accent);
+  stroke-width: 1.8;
+}
+
+.core-icon {
+  fill: none;
+  stroke: var(--rm-text);
+  stroke-width: 2.2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  pointer-events: none;
+  transition: stroke 0.14s ease;
+}
+
+.core-half.is-active .core-icon,
+.core-half:hover .core-icon {
+  stroke: var(--rm-accent);
+}
+
+.core-title {
+  fill: var(--rm-text);
+  font-size: 9.5px;
+  font-weight: 600;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+.core-sub {
+  fill: var(--rm-sub);
+  font-size: 7.5px;
+  font-weight: 500;
+  text-anchor: middle;
+  dominant-baseline: middle;
+  pointer-events: none;
+}
+
+/* Arc-tip rotate buttons (only shown when outer list > 5 items) */
+.spin-btn {
+  position: absolute;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 1px solid var(--rm-border);
+  background: var(--rm-hub-bg);
+  color: var(--rm-text);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  z-index: 25;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.32);
+  transition: transform 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+  outline: none;
+}
+
+.spin-btn:hover {
+  border-color: var(--rm-accent);
+  color: var(--rm-accent);
+  transform: scale(1.1);
+}
+
+.spin-btn:active {
+  transform: scale(0.92);
+}
+
+/* Bottom-right corner tips: top-right tip (near right edge) & bottom-left tip (near taskbar) */
+.spin-prev {
+  top: 6px;
+  right: 6px;
+}
+
+.spin-next {
+  left: 6px;
+  bottom: 6px;
+}
+
+/* Top-right corner mirror */
+.radial-menu-root.top-corner .spin-prev {
+  top: auto;
+  bottom: 6px;
+  right: 6px;
+}
+
+.radial-menu-root.top-corner .spin-next {
+  bottom: auto;
+  top: 6px;
+  left: 6px;
+}
+
+/* Bottom-left corner mirror (left vertical taskbar) */
+.radial-menu-root.left-corner .spin-prev {
+  top: 6px;
+  left: 6px;
+  right: auto;
+}
+
+.radial-menu-root.left-corner .spin-next {
+  right: 6px;
+  bottom: 6px;
+  left: auto;
+}
+
+.spin-btn.hidden,
+.hidden {
+  display: none !important;
+}

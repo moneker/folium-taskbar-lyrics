@@ -42,6 +42,7 @@
   const RIGHT_FADE_BUFFER_MS = 1500;
   const RIGHT_RECOVER_ANIM_MS = 500;
   const LIKE_WHEEL_HOVER_MS = 300;
+  const MENU_RADIAL_HOVER_MS = 260;
   let isExpanded = false;
   let isAnimating = false;
   let isHoverHidden = false;
@@ -49,6 +50,7 @@
   let rightFadeTimer = null;
   let rightRecoverTimer = null;
   let likeWheelHoverTimer = null;
+  let menuHoverTimer = null;
   let isRadialOpen = false;
   let isMenuOpen = false;
   let isDraggingProgress = false;
@@ -84,6 +86,7 @@
     settings: {
       interactionMode: 'standard',
       rightFadeDelaySec: 1.5,
+      menuStyle: 'classic',
       targetDisplay: 'primary',
       showLyrics: true,
       showTranslation: true,
@@ -394,6 +397,13 @@
     }
   }
 
+  function cancelMenuHoverTimer() {
+    if (menuHoverTimer) {
+      clearTimeout(menuHoverTimer);
+      menuHoverTimer = null;
+    }
+  }
+
   function clearRightFadeTimer() {
     if (rightFadeTimer) {
       clearTimeout(rightFadeTimer);
@@ -461,6 +471,7 @@
       clearRightRecoverTimer();
       appRoot.classList.remove('hover-recovering-right', 'hover-fading-right');
       cancelLikeWheelHover();
+      cancelMenuHoverTimer();
       if (typeof bridge.notifyHoverEnter === 'function') {
         bridge.notifyHoverEnter();
       }
@@ -488,6 +499,7 @@
         // Keep .hover-fading-right until onHoverHidden(true) arrives so opacity never bounces upward
         hoverZonePhase = 'idle';
         cancelLikeWheelHover();
+        cancelMenuHoverTimer();
         if (typeof bridge.notifyHoverEnter === 'function') {
           bridge.notifyHoverEnter();
         }
@@ -510,6 +522,7 @@
     if (isRadialOpen || isMenuOpen || isDraggingProgress) return;
     resetRightHoverState(true);
     cancelLikeWheelHover();
+    cancelMenuHoverTimer();
     if (typeof bridge.notifyHoverEnter === 'function') {
       bridge.notifyHoverEnter();
     }
@@ -529,6 +542,7 @@
       if (!isRadialOpen && !isMenuOpen && !isDraggingProgress) {
         resetRightHoverState(true);
         cancelLikeWheelHover();
+        cancelMenuHoverTimer();
         if (typeof bridge.notifyHoverEnter === 'function') bridge.notifyHoverEnter();
       }
       return;
@@ -555,6 +569,7 @@
         isRadialOpen = false;
         isMenuOpen = false;
         isDraggingProgress = false;
+        cancelMenuHoverTimer();
       }
       appRoot.classList.toggle('hover-hidden', isHoverHidden);
       if (!isHoverHidden) {
@@ -694,12 +709,47 @@
     bridge.sendPlaybackAction('toggle');
   });
 
-  // Menu button click
+  // Menu button: classic click toggle, or right-edge radial wheel on hover (0.26s) & click
+  function readMenuAnchorRect() {
+    if (!menuBtn) return null;
+    const rect = menuBtn.getBoundingClientRect();
+    return {
+      x: Math.round(rect.left),
+      y: Math.round(rect.top),
+      width: Math.round(rect.width),
+      height: Math.round(rect.height),
+    };
+  }
+
   if (menuBtn) {
+    menuBtn.addEventListener('pointerenter', () => {
+      if (snapshot.settings?.menuStyle !== 'radial' || isHoverHidden || isMenuOpen) return;
+      cancelMenuHoverTimer();
+      menuHoverTimer = setTimeout(() => {
+        menuHoverTimer = null;
+        if (snapshot.settings?.menuStyle === 'radial' && !isHoverHidden && !isMenuOpen) {
+          lockRightControlsZone('right-locked');
+          if (typeof bridge.openMenu === 'function') {
+            bridge.openMenu(readMenuAnchorRect());
+          } else {
+            bridge.toggleMenu(readMenuAnchorRect());
+          }
+        }
+      }, MENU_RADIAL_HOVER_MS);
+    });
+
+    menuBtn.addEventListener('pointerleave', () => {
+      cancelMenuHoverTimer();
+      if (snapshot.settings?.menuStyle === 'radial' && isMenuOpen && typeof bridge.notifyMenuAnchorLeave === 'function') {
+        bridge.notifyMenuAnchorLeave();
+      }
+    });
+
     menuBtn.addEventListener('click', (e) => {
       e.stopPropagation();
+      cancelMenuHoverTimer();
       lockRightControlsZone();
-      bridge.toggleMenu();
+      bridge.toggleMenu(readMenuAnchorRect());
     });
   }
 
@@ -1097,8 +1147,14 @@
       songArtist.textContent = song.artist || 'Folia';
       if (song.coverUrl) {
         if (coverImg.getAttribute('data-src') !== song.coverUrl) {
+          coverImg.style.opacity = '0';
+          if (coverFallback) coverFallback.style.display = 'flex';
           coverImg.setAttribute('data-src', song.coverUrl);
           coverImg.src = song.coverUrl;
+          if (coverImg.complete && coverImg.naturalWidth > 0) {
+            coverImg.style.opacity = '1';
+            if (coverFallback) coverFallback.style.display = 'none';
+          }
         }
       } else {
         coverImg.removeAttribute('data-src');
@@ -1142,6 +1198,7 @@
       if (targetCoverUrl) {
         if (lastCoverBgSrc !== targetCoverUrl) {
           lastCoverBgSrc = targetCoverUrl;
+          drawerCoverBg.classList.remove('loaded');
           drawerCoverBg.onload = () => {
             drawerCoverBg.classList.add('loaded');
           };
@@ -1149,6 +1206,9 @@
             drawerCoverBg.classList.remove('loaded');
           };
           drawerCoverBg.src = targetCoverUrl;
+          if (drawerCoverBg.complete && drawerCoverBg.naturalWidth > 0) {
+            drawerCoverBg.classList.add('loaded');
+          }
         }
       } else if (lastCoverBgSrc !== '') {
         lastCoverBgSrc = '';

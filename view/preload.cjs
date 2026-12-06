@@ -22,8 +22,10 @@ contextBridge.exposeInMainWorld('taskbarBridge', {
     ipcRenderer.on('taskbar-lyrics:snapshot', handler);
     return () => ipcRenderer.removeListener('taskbar-lyrics:snapshot', handler);
   },
-  toggleMenu: () => ipcRenderer.send('taskbar-lyrics:toggle-menu'),
+  toggleMenu: (anchorRect) => ipcRenderer.send('taskbar-lyrics:toggle-menu', anchorRect),
+  openMenu: (anchorRect) => ipcRenderer.send('taskbar-lyrics:open-menu', anchorRect),
   closeMenu: () => ipcRenderer.send('taskbar-lyrics:close-menu'),
+  notifyMenuAnchorLeave: () => ipcRenderer.send('taskbar-lyrics:menu-anchor-leave'),
   notifyHoverEnter: () => ipcRenderer.send('taskbar-lyrics:hover-enter'),
   notifyHoverZoneState: (state) => ipcRenderer.send('taskbar-lyrics:hover-zone-state', state),
   reportControlsRect: (rect) => ipcRenderer.send('taskbar-lyrics:controls-rect', rect),
@@ -36,6 +38,11 @@ contextBridge.exposeInMainWorld('taskbarBridge', {
     const handler = () => callback();
     ipcRenderer.on('taskbar-lyrics:hover-zone-reset', handler);
     return () => ipcRenderer.removeListener('taskbar-lyrics:hover-zone-reset', handler);
+  },
+  onMenuOpened: (callback) => {
+    const handler = () => callback();
+    ipcRenderer.on('taskbar-lyrics:menu-opened', handler);
+    return () => ipcRenderer.removeListener('taskbar-lyrics:menu-opened', handler);
   },
   onMenuClosed: (callback) => {
     const handler = () => callback();
