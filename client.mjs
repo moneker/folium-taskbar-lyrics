@@ -143,8 +143,142 @@ export default function activate(folium) {
 
   const localCoverByHash = new Map();
   const localCoverByRawId = new Map();
+  const persistedCoverBySongId = new Map();
   let localCoverIndexLoadedAt = 0;
   let activeLocalCoverReqSeq = 0;
+
+  function extractPersistedSongCoverUrl(song) {
+    if (!song || typeof song !== 'object') return null;
+    const candidates = [
+      song.album?.coverUrl,
+      song.navidromeData?.navidromeData?.coverArtUrl,
+      song.navidromeData?.album?.coverUrl,
+      song.coverUrl,
+      song.picUrl,
+      resolveLocalCoverUrl(song, true),
+    ];
+    for (const candidate of candidates) {
+      if (isCrossWindowCoverUrl(candidate)) return candidate.trim();
+    }
+    return null;
+  }
+
+  function indexPersistedPlaybackCovers(lastSong, lastQueue) {
+    if (Array.isArray(lastQueue) && lastQueue.length > 0) {
+      persistedCoverBySongId.clear();
+      for (let i = 0; i < lastQueue.length; i++) {
+        const s = lastQueue[i];
+        if (!s || s.id === undefined || s.id === null) continue;
+        const url = extractPersistedSongCoverUrl(s);
+        if (url) {
+          persistedCoverBySongId.set(String(s.id), url);
+        }
+      }
+    }
+    if (lastSong && lastSong.id !== undefined && lastSong.id !== null) {
+      const url = extractPersistedSongCoverUrl(lastSong);
+      if (url) {
+        persistedCoverBySongId.set(String(lastSong.id), url);
+      }
+    }
+  }
+
+  function readMediaSessionCoverIfMatching(hostSong) {
+    try {
+      const meta = typeof navigator !== 'undefined' ? navigator.mediaSession?.metadata : null;
+      if (!meta || !hostSong) return null;
+      const metaTitle = String(meta.title || '').trim();
+      const targetTitle = String(hostSong.title || '').trim();
+      if (!metaTitle || !targetTitle || metaTitle !== targetTitle) return null;
+      const metaArtist = String(meta.artist || '').trim();
+      const targetArtist = String(hostSong.artist || '').trim();
+      if (metaArtist && targetArtist && metaArtist !== targetArtist) return null;
+      const artwork = Array.isArray(meta.artwork) ? meta.artwork : [];
+      for (let i = 0; i < artwork.length; i++) {
+        if (isCrossWindowCoverUrl(artwork[i]?.src)) {
+          return artwork[i].src.trim();
+        }
+      }
+    } catch {}
+    return null;
+  }
+
+  async function resolvePersistedSongCoverAsync(hostSong, retryDelaysMs = [180, 700]) {
+    if (!hostSong) return;
+    const reqSeq = ++activeLocalCoverReqSeq;
+    const targetId = hostSong.id !== undefined && hostSong.id !== null ? String(hostSong.id) : '';
+    const targetTitle = String(hostSong.title || '').trim();
+
+    const applyResolvedCover = (coverUrl) => {
+      if (isDisposed || reqSeq !== activeLocalCoverReqSeq || !currentSnapshot.song) return false;
+      const snapId = currentSnapshot.song.id ? String(currentSnapshot.song.id) : '';
+      const stillSameTrack = (targetId && snapId === targetId)
+        || (!targetId && targetTitle && currentSnapshot.song.title === targetTitle);
+      if (!stillSameTrack) return false;
+      if ((coverUrl || null) !== (currentSnapshot.song.coverUrl || null)) {
+        currentSnapshot.song = {
+          ...currentSnapshot.song,
+          coverUrl: coverUrl || null,
+        };
+        void pushSnapshot({ song: currentSnapshot.song });
+      }
+      return Boolean(coverUrl);
+    };
+
+    const probeOnce = async () => {
+      if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return true;
+      const msCover = readMediaSessionCoverIfMatching(hostSong);
+      if (msCover) {
+        return applyResolvedCover(msCover);
+      }
+
+      const [lastSong, lastQueue] = await Promise.all([
+        readCacheKeyFromStores('last_song', ['api_cache', 'user_cache']),
+        readCacheKeyFromStores('last_queue', ['api_cache', 'user_cache']),
+      ]);
+      if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return true;
+      indexPersistedPlaybackCovers(lastSong, lastQueue);
+
+      let matchedCover = null;
+      if (targetId && lastSong && String(lastSong.id) === targetId) {
+        matchedCover = extractPersistedSongCoverUrl(lastSong);
+      }
+      if (!matchedCover && targetId) {
+        matchedCover = persistedCoverBySongId.get(targetId) || null;
+      }
+      if (!matchedCover && !targetId && targetTitle && lastSong && (lastSong.name === targetTitle || lastSong.title === targetTitle)) {
+        matchedCover = extractPersistedSongCoverUrl(lastSong);
+      }
+
+      if (matchedCover) {
+        applyResolvedCover(matchedCover);
+        return true;
+      }
+      // If last_song ALREADY belongs to this exact track and has no cover, stop retrying
+      if (targetId && lastSong && String(lastSong.id) === targetId) {
+        applyResolvedCover(null);
+        return true;
+      }
+      return false;
+    };
+
+    try {
+      if (await probeOnce()) return;
+      for (const delay of retryDelaysMs) {
+        if (isDisposed || reqSeq !== activeLocalCoverReqSeq) return;
+        await new Promise((resolve) => {
+          const timer = setTimeout(() => {
+            pendingPlayTimers.delete(timer);
+            resolve();
+          }, delay);
+          pendingPlayTimers.add(timer);
+        });
+        if (await probeOnce()) return;
+      }
+    } catch {
+      // Ignored if IndexedDB is unavailable
+    }
+  }
 
   function indexLocalSongsForCover(allLocalSongs) {
     if (!Array.isArray(allLocalSongs)) return;
@@ -668,6 +802,22 @@ export default function activate(folium) {
           }
           if (!coverUrl || !localId) {
             void resolveLocalSongCoverAsync(activeSong);
+          }
+        } else if (!coverUrl) {
+          // Non-online sources (e.g. Navidrome) are not served by omni.describeSong on Folium 2;
+          // resolve synchronously from persisted queue cache or MediaSession, with async api_cache lookup.
+          const cachedPersisted = activeSong.id !== undefined && activeSong.id !== null
+            ? persistedCoverBySongId.get(String(activeSong.id))
+            : null;
+          if (isCrossWindowCoverUrl(cachedPersisted)) {
+            coverUrl = cachedPersisted;
+          } else {
+            const msCover = readMediaSessionCoverIfMatching(activeSong);
+            if (msCover) {
+              coverUrl = msCover;
+            } else {
+              void resolvePersistedSongCoverAsync(activeSong);
+            }
           }
         }
 
