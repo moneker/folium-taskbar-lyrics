@@ -23,6 +23,7 @@
   --toggle-icon-glow: rgba(255, 255, 255, 0.65);
   --toggle-bar-hover: linear-gradient(180deg, #ffffff 0%, #c7d2fe 55%, #818cf8 100%);
   --taskbar-height: 48px;
+  --tb-scale: 1;
   --drawer-easing-in: cubic-bezier(0.16, 1, 0.3, 1);
   --drawer-easing-out: cubic-bezier(0.4, 0, 0.2, 1);
 }
@@ -114,7 +115,7 @@ html, body {
 }
 
 .app-root.hover-hide-mode .drawer-panel {
-  padding-left: 18px;
+  padding-left: calc(18px * var(--tb-scale, 1));
 }
 
 /* ======================================================== */
@@ -124,12 +125,12 @@ html, body {
 /* ======================================================== */
 .toggle-button {
   position: absolute;
-  left: 6px;
+  left: calc(6px * var(--tb-scale, 1));
   top: 50%;
   transform: translateY(-50%);
-  width: 44px;
-  height: 36px;
-  border-radius: 18px;
+  width: calc(44px * var(--tb-scale, 1));
+  height: calc(36px * var(--tb-scale, 1));
+  border-radius: calc(18px * var(--tb-scale, 1));
   /* Minimum non-zero alpha (1/255) stays 100% visually transparent while preserving Win32 layered hit-testing */
   background: rgba(255, 255, 255, 0.005);
   border: 1px solid transparent;
@@ -209,12 +210,12 @@ html, body {
 .equalizer-bars {
   display: flex;
   align-items: flex-end;
-  gap: 2px;
-  height: 14px;
+  gap: max(1.5px, calc(2px * var(--tb-scale, 1)));
+  height: calc(14px * var(--tb-scale, 1));
 }
 
 .equalizer-bars .bar {
-  width: 2.5px;
+  width: max(2px, calc(2.5px * var(--tb-scale, 1)));
   background: currentColor;
   opacity: 0.88;
   border-radius: 2px;
@@ -228,9 +229,9 @@ html, body {
   box-shadow: 0 0 6px var(--toggle-icon-glow);
 }
 
-.bar-1 { height: 6px; }
-.bar-2 { height: 12px; }
-.bar-3 { height: 8px; }
+.bar-1 { height: calc(6px * var(--tb-scale, 1)); }
+.bar-2 { height: calc(12px * var(--tb-scale, 1)); }
+.bar-3 { height: calc(8px * var(--tb-scale, 1)); }
 
 .app-root.playing .bar-1 {
   animation: eqJump1 0.7s infinite alternate ease-in-out;
@@ -243,19 +244,21 @@ html, body {
 }
 
 @keyframes eqJump1 {
-  0% { height: 4px; }
-  100% { height: 13px; }
+  0% { height: calc(4px * var(--tb-scale, 1)); }
+  100% { height: calc(13px * var(--tb-scale, 1)); }
 }
 @keyframes eqJump2 {
-  0% { height: 6px; }
-  100% { height: 14px; }
+  0% { height: calc(6px * var(--tb-scale, 1)); }
+  100% { height: calc(14px * var(--tb-scale, 1)); }
 }
 @keyframes eqJump3 {
-  0% { height: 3px; }
-  100% { height: 11px; }
+  0% { height: calc(3px * var(--tb-scale, 1)); }
+  100% { height: calc(11px * var(--tb-scale, 1)); }
 }
 
 .chevron-icon {
+  width: calc(16px * var(--tb-scale, 1));
+  height: calc(16px * var(--tb-scale, 1));
   transition: transform 0.3s var(--drawer-easing-in);
 }
 
@@ -272,8 +275,8 @@ html, body {
   top: 0;
   width: 100%;
   height: 100%;
-  padding-left: 58px; /* Leave room for the left toggle button */
-  padding-right: 18px;
+  padding-left: calc(58px * var(--tb-scale, 1)); /* Leave room for the left toggle button */
+  padding-right: calc(18px * var(--tb-scale, 1));
   display: flex;
   align-items: center;
   justify-content: space-between;
@@ -640,16 +643,16 @@ html, body {
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--tb-scale, 1));
   flex-shrink: 0;
-  max-width: 250px;
+  max-width: calc(250px * var(--tb-scale, 1));
 }
 
 .cover-container {
   position: relative;
-  width: 36px;
-  height: 36px;
-  border-radius: 8px;
+  width: calc(36px * var(--tb-scale, 1));
+  height: calc(36px * var(--tb-scale, 1));
+  border-radius: calc(8px * var(--tb-scale, 1));
   overflow: hidden;
   background: var(--bg-card);
   border: 1px solid var(--border-subtle);
@@ -679,10 +682,15 @@ html, body {
   z-index: 1;
 }
 
+.cover-fallback svg {
+  width: calc(18px * var(--tb-scale, 1));
+  height: calc(18px * var(--tb-scale, 1));
+}
+
 .cover-glow {
   position: absolute;
   inset: 0;
-  border-radius: 8px;
+  border-radius: calc(8px * var(--tb-scale, 1));
   border: 1px solid rgba(255, 255, 255, 0.16);
   pointer-events: none;
   z-index: 3;
@@ -695,8 +703,12 @@ html, body {
   line-height: 1.25;
 }
 
+.app-root.compact-taskbar .meta-texts {
+  line-height: 1.12;
+}
+
 .song-title {
-  font-size: 13px;
+  font-size: max(10.5px, calc(13px * var(--tb-scale, 1)));
   font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
@@ -706,7 +718,7 @@ html, body {
 }
 
 .song-artist {
-  font-size: 11px;
+  font-size: max(9px, calc(11px * var(--tb-scale, 1)));
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -723,12 +735,12 @@ html, body {
   top: 50%;
   transform: translate(-50%, -50%);
   width: max-content;
-  max-width: max(200px, calc(100% - 760px));
+  max-width: max(200px, calc(100% - 760px * var(--tb-scale, 1)));
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 0 16px;
+  padding: 0 calc(16px * var(--tb-scale, 1));
   overflow: hidden;
   text-align: center;
   pointer-events: none;
@@ -744,20 +756,21 @@ html, body {
 }
 
 .primary-row {
-  height: 24px;
+  height: calc(24px * var(--tb-scale, 1));
   display: flex;
   align-items: center;
   justify-content: center;
 }
 
 .lyrics-stage-section.single-row .primary-row {
-  height: 36px;
+  height: calc(36px * var(--tb-scale, 1));
 }
 
 .lyric-main {
-  font-size: 15.5px;
+  font-size: max(11.5px, calc(15.5px * var(--tb-scale, 1)));
+  line-height: 1.15;
   font-weight: 600;
-  letter-spacing: 0.5px;
+  letter-spacing: calc(0.5px * var(--tb-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -780,8 +793,8 @@ html, body {
 }
 
 .lyrics-stage-section.single-row .lyric-main {
-  font-size: 17.5px;
-  letter-spacing: 0.6px;
+  font-size: max(13px, calc(17.5px * var(--tb-scale, 1)));
+  letter-spacing: calc(0.6px * var(--tb-scale, 1));
 }
 
 .lyric-main.line-switching {
@@ -790,8 +803,8 @@ html, body {
 }
 
 .secondary-row {
-  height: 15px;
-  margin-top: 1px;
+  height: calc(15px * var(--tb-scale, 1));
+  margin-top: calc(1px * var(--tb-scale, 1));
   display: flex;
   align-items: center;
   justify-content: center;
@@ -803,10 +816,11 @@ html, body {
 
 .lyric-sub {
   font-family: var(--app-sub-font-family, var(--app-font-family, inherit));
-  font-size: 11.5px;
+  font-size: max(9px, calc(11.5px * var(--tb-scale, 1)));
+  line-height: 1.1;
   font-weight: 400;
   color: rgba(248, 250, 252, 0.55);
-  letter-spacing: 0.3px;
+  letter-spacing: calc(0.3px * var(--tb-scale, 1));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -821,7 +835,7 @@ html, body {
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: calc(10px * var(--tb-scale, 1));
   flex-shrink: 0;
   margin-left: auto;
 }
@@ -830,21 +844,21 @@ html, body {
 .progress-container {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--tb-scale, 1));
 }
 
 .time-label {
-  font-size: 10.5px;
+  font-size: max(9px, calc(10.5px * var(--tb-scale, 1)));
   color: var(--text-tertiary);
   font-variant-numeric: tabular-nums;
-  min-width: 26px;
+  min-width: calc(26px * var(--tb-scale, 1));
   text-align: center;
 }
 
 .progress-track {
   position: relative;
-  width: 68px;
-  height: 4px;
+  width: calc(68px * var(--tb-scale, 1));
+  height: max(3px, calc(4px * var(--tb-scale, 1)));
   background: var(--border-subtle, rgba(255, 255, 255, 0.16));
   border-radius: 2px;
   cursor: pointer;
@@ -854,7 +868,7 @@ html, body {
 }
 
 .progress-track:hover {
-  height: 6px;
+  height: max(4.5px, calc(6px * var(--tb-scale, 1)));
   background: var(--border-highlight, rgba(255, 255, 255, 0.24));
 }
 
@@ -875,8 +889,8 @@ html, body {
   top: 50%;
   left: 0%;
   transform: translate(-50%, -50%) scale(0);
-  width: 12px;
-  height: 12px;
+  width: calc(12px * var(--tb-scale, 1));
+  height: calc(12px * var(--tb-scale, 1));
   border-radius: 50%;
   background: #ffffff;
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.5);
@@ -892,22 +906,32 @@ html, body {
 .buttons-group {
   display: flex;
   align-items: center;
-  gap: 6px;
+  gap: calc(6px * var(--tb-scale, 1));
 }
 
 .action-btn {
   background: transparent;
   border: none;
   color: var(--text-secondary);
-  width: 32px;
-  height: 32px;
-  border-radius: 8px;
+  width: calc(32px * var(--tb-scale, 1));
+  height: calc(32px * var(--tb-scale, 1));
+  border-radius: calc(8px * var(--tb-scale, 1));
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
   transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
   outline: none;
+}
+
+.action-btn svg {
+  width: calc(16px * var(--tb-scale, 1));
+  height: calc(16px * var(--tb-scale, 1));
+}
+
+.like-btn svg {
+  width: calc(15px * var(--tb-scale, 1));
+  height: calc(15px * var(--tb-scale, 1));
 }
 
 .action-btn:hover {
@@ -946,12 +970,17 @@ html, body {
 }
 
 .play-pause-btn {
-  width: 36px;
-  height: 36px;
-  border-radius: 18px;
+  width: calc(36px * var(--tb-scale, 1));
+  height: calc(36px * var(--tb-scale, 1));
+  border-radius: calc(18px * var(--tb-scale, 1));
   background: rgba(255, 255, 255, 0.12);
   color: var(--text-primary);
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
+}
+
+.play-pause-btn svg {
+  width: calc(18px * var(--tb-scale, 1));
+  height: calc(18px * var(--tb-scale, 1));
 }
 
 .play-pause-btn:hover {

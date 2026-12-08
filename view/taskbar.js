@@ -1087,6 +1087,7 @@
       appRoot.classList.toggle('vertical-taskbar', isVertical);
       appRoot.classList.toggle('edge-left', edge === 'left');
       appRoot.classList.toggle('edge-right', edge === 'right');
+      syncTaskbarScale(data.displayInfo);
       requestAnimationFrame(() => reportControlsRectNow());
     }
 
@@ -1492,4 +1493,38 @@
       animationFrameId = null;
     }
   }
+  // Keep taskbar UI elements proportionally scaled for Win11 small taskbars (32px–40px) & large taskbars
+  function syncTaskbarScale(displayInfo = snapshot.displayInfo) {
+    const isVertical = appRoot.classList.contains('vertical-taskbar') || displayInfo?.taskbarOrientation === 'vertical';
+    const rootStyle = document.documentElement.style;
+    if (isVertical) {
+      const liveW = window.innerWidth > 0 && window.innerWidth <= 160 ? window.innerWidth : 0;
+      const reportedW = Number(displayInfo?.taskbarWidth) > 0 && Number(displayInfo?.taskbarWidth) <= 160
+        ? Number(displayInfo.taskbarWidth)
+        : 0;
+      const thickness = liveW || reportedW || 62;
+      const vScale = Math.max(0.72, Math.min(1, thickness / 56));
+      rootStyle.setProperty('--taskbar-height', `${Math.round(thickness)}px`);
+      rootStyle.setProperty('--tb-scale', vScale.toFixed(4));
+      appRoot.classList.remove('compact-taskbar');
+      return;
+    }
+
+    const liveH = window.innerHeight > 0 && window.innerHeight <= 140 ? window.innerHeight : 0;
+    const reportedH = Number(displayInfo?.taskbarHeight) > 0 && Number(displayInfo?.taskbarHeight) <= 140
+      ? Number(displayInfo.taskbarHeight)
+      : 0;
+    const height = liveH || reportedH || 48;
+    const scale = Math.max(0.62, Math.min(1.18, height / 48));
+    rootStyle.setProperty('--taskbar-height', `${Math.round(height)}px`);
+    rootStyle.setProperty('--tb-scale', scale.toFixed(4));
+    appRoot.classList.toggle('compact-taskbar', height <= 40);
+  }
+
+  window.addEventListener('resize', () => {
+    syncTaskbarScale();
+    reportControlsRectNow();
+  });
+
+  syncTaskbarScale();
 })();

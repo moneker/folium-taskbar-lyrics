@@ -369,6 +369,8 @@ module.exports = function activate(api) {
         activeLabel,
         taskbarEdge: tbBounds.edge || 'bottom',
         taskbarOrientation: tbBounds.orientation || 'horizontal',
+        taskbarWidth: tbBounds.width,
+        taskbarHeight: tbBounds.height,
         displays: allDisplays.map((d, idx) => ({
           id: d.id,
           index: idx,
@@ -387,6 +389,8 @@ module.exports = function activate(api) {
         activeLabel: '主屏',
         taskbarEdge: 'bottom',
         taskbarOrientation: 'horizontal',
+        taskbarWidth: 1920,
+        taskbarHeight: 48,
         displays: [],
       };
     }
@@ -456,7 +460,7 @@ module.exports = function activate(api) {
       let defaultHeight = 48;
       if (primaryDisplay && primaryDisplay.bounds.height > primaryDisplay.workArea.height) {
         const primaryTbHeight = primaryDisplay.bounds.height - primaryDisplay.workArea.height;
-        if (primaryTbHeight >= 32 && primaryTbHeight <= 96) {
+        if (primaryTbHeight >= 24 && primaryTbHeight <= 96) {
           defaultHeight = primaryTbHeight;
         }
       }
@@ -515,10 +519,11 @@ module.exports = function activate(api) {
       };
     }
 
+    const collapsedWidth = Math.max(36, Math.min(COLLAPSED_WIDTH, Math.round((tb.height * COLLAPSED_WIDTH) / 48)));
     return {
       x: tb.x,
       y: tb.y,
-      width: expanded ? tb.width : COLLAPSED_WIDTH,
+      width: expanded ? tb.width : collapsedWidth,
       height: tb.height,
       edge: tb.edge,
       orientation: 'horizontal',
@@ -1106,11 +1111,11 @@ module.exports = function activate(api) {
               physX = mon.left;
               physY = mon.top;
               physW = mon.right - mon.left;
-              physH = work.top > mon.top ? (work.top - mon.top) : Math.max(40, Math.round(target.height * scaleFactor));
+              physH = work.top > mon.top ? (work.top - mon.top) : Math.max(24, Math.round(target.height * scaleFactor));
             } else {
               physX = mon.left;
               physW = mon.right - mon.left;
-              physH = mon.bottom > work.bottom ? (mon.bottom - work.bottom) : Math.max(40, Math.round(target.height * scaleFactor));
+              physH = mon.bottom > work.bottom ? (mon.bottom - work.bottom) : Math.max(24, Math.round(target.height * scaleFactor));
               physY = mon.bottom - physH;
             }
 
